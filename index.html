@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Collaborative equivalencies — canvas</title>
+<style>
+  :root{
+    --bg:#eef1f6; --line:#dbe2ec; --text:#1b2433; --muted:#6b7689; --faint:#9aa4b5;
+    --brand:#1577c2; --good:#1f9d4d; --bad:#d62f2c; --purple:#7b46c1; --amber:#b6731a;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:radial-gradient(circle at 40% 30%, #f3f6fb, #e7ecf3);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--text)}
+  #stage{position:fixed;inset:0;overflow:hidden}
+  #world{position:absolute;left:0;top:0;width:2900px;height:1900px;transform-origin:0 0;
+    transition:transform 1s cubic-bezier(.45,.03,.18,1)}
+  #worldsvg{position:absolute;left:0;top:0;width:2900px;height:1900px;opacity:0;transition:opacity .6s .35s}
+  #worldsvg.show{opacity:1}
+
+  /* central collaborative board (world coords via wrapper) */
+  .central{position:absolute;left:1000px;top:640px;width:880px;height:452px}
+  svg.links{position:absolute;inset:0;width:880px;height:452px;pointer-events:none}
+  svg.links text{paint-order:stroke;stroke:#fff;stroke-width:3px;font-size:11px;font-weight:700;fill:var(--muted)}
+  .note{position:absolute;border-radius:10px;padding:9px 12px;font-size:12.5px;font-weight:700;background:#fff;
+    box-shadow:0 3px 10px rgba(20,40,80,.13);transition:opacity .3s, box-shadow .2s;border:1px solid rgba(0,0,0,.06)}
+  .note small{display:block;font-weight:500;font-size:10.5px;color:var(--muted);margin-top:2px}
+  .note.hidden{opacity:0;pointer-events:none}
+  .note.hi{box-shadow:0 0 0 3px #cfe3f7, 0 6px 16px rgba(20,40,80,.18)}
+  .note.bad{box-shadow:0 0 0 3px #f3c9c9, 0 6px 16px rgba(120,20,20,.18)}
+  .n-prog{background:#e9f1fb;color:#0f5e9c}
+  .n-req{background:#fff7da;color:#7a5c00}
+  .n-course{background:#eaf3fb;color:#0f5e9c}
+  .n-req-course{background:#e7f7ec;color:#137a39}
+  .n-out{background:#fbeede;color:#8a5512}
+  .n-stu{background:#ffffff;color:var(--text)}
+  .badge{display:inline-block;font-size:10px;font-weight:800;border-radius:20px;padding:1px 7px;margin-top:5px}
+  .b-no{background:#fce7e7;color:var(--bad)} .b-ok{background:#e7f7ec;color:#137a39}
+  .collab{position:absolute;border:2px dashed #c9aee8;background:rgba(123,70,193,.05);border-radius:16px}
+  .collab .tag{position:absolute;top:-11px;left:14px;background:#f3ecfb;color:var(--purple);font-size:10.5px;font-weight:800;letter-spacing:.06em;padding:1px 9px;border-radius:20px;border:1px solid #d9c6f0}
+  .callout{position:absolute;max-width:230px;background:#fff;border-left:4px solid var(--bad);border-radius:8px;
+    padding:9px 12px;font-size:11.5px;line-height:1.45;color:var(--text);box-shadow:0 6px 18px rgba(120,20,20,.16)}
+  .callout.good{border-left-color:var(--good)} .callout.q{border-left-color:var(--purple)} .callout b{font-weight:800}
+
+  /* floating caption (lives on the canvas) */
+  #caption{position:absolute;background:#fff;border-radius:16px;padding:22px 26px;box-shadow:0 16px 50px rgba(20,40,80,.16);
+    border:1px solid var(--line);transition:opacity .5s}
+  #caption .k{font-size:15px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:var(--brand)}
+  #caption h2{margin:6px 0 10px;font-size:34px;line-height:1.15;letter-spacing:-.01em}
+  #caption p{margin:0;font-size:21px;line-height:1.5;color:var(--text)}
+  #caption b{font-weight:800}
+  #caption.hidden{opacity:0}
+
+  /* the big question, floating in empty canvas */
+  #question{position:absolute;left:780px;top:1360px;width:1340px;text-align:center}
+  #question .q{font-size:60px;font-weight:900;line-height:1.25;letter-spacing:-.01em}
+  #question .q .hl{color:var(--purple)}
+
+  /* world banner for the explosion */
+  #worldbanner{position:absolute;left:180px;top:1330px;width:2540px;background:#fff;border-left:8px solid var(--bad);
+    border-radius:14px;padding:22px 28px;font-size:32px;line-height:1.4;box-shadow:0 16px 50px rgba(120,20,20,.16);opacity:0;transition:opacity .6s .4s}
+  #worldbanner.show{opacity:1} #worldbanner b{font-weight:800;color:var(--bad)}
+  #worldbanner.good{border-left-color:var(--good)}
+
+  /* floating nav */
+  .nav{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;
+    background:#fff;border:1px solid var(--line);border-radius:14px;padding:8px 12px;box-shadow:0 10px 30px rgba(20,40,80,.14);z-index:10}
+  button{border:1px solid var(--line);background:#fff;border-radius:9px;padding:9px 16px;font-size:13px;font-weight:700;cursor:pointer;color:#0f5e9c}
+  button:hover{border-color:var(--brand)} button.pri{background:var(--brand);color:#fff;border-color:var(--brand)} button:disabled{opacity:.4;cursor:default}
+  .dots{display:flex;gap:5px;margin:0 4px}
+  .dots i{width:7px;height:7px;border-radius:50%;background:#d3dbe8}
+  .dots i.on{background:var(--brand);width:20px;border-radius:4px}
+  .hint{position:fixed;top:16px;left:18px;font-size:12px;color:var(--faint);z-index:10}
+</style>
+</head>
+<body>
+<div class="hint">← → to move · Prezi-style canvas</div>
+<div id="stage">
+  <div id="world">
+    <svg id="worldsvg" viewBox="0 0 2900 1900"></svg>
+    <div id="worldbanner"></div>
+    <div id="question"><div class="q" id="qtext"></div></div>
+    <div class="central" id="central">
+      <div class="collab" id="collab"><span class="tag">COLLABORATIVE</span></div>
+      <svg class="links" id="links" viewBox="0 0 880 452"></svg>
+      <div class="note n-prog" id="prog" style="left:48px;top:54px;width:150px">Program <small>Nursing AA — transfer</small></div>
+      <div class="note n-req" id="req" style="left:48px;top:150px;width:172px">Requirement <small>Intro Chemistry</small><span class="badge" id="reqBadge" style="display:none"></span></div>
+      <div class="note n-req-course" id="cA" style="left:300px;top:152px;width:150px">CHEM 100 <small>the required course</small></div>
+      <div class="note n-course" id="cB" style="left:48px;top:300px;width:150px">CHEM 101 <small>another college</small></div>
+      <div class="note n-course" id="cC" style="left:288px;top:300px;width:150px">CHEM 110 <small>another college</small></div>
+      <div class="note n-out" id="cD" style="left:636px;top:150px;width:188px">CHEM 105 <small>yet another college</small></div>
+      <div class="note n-stu" id="stu" style="left:636px;top:300px;width:188px">You <small>transcript: CHEM 105 ✓ accredited</small></div>
+    </div>
+    <div id="caption"></div>
+  </div>
+</div>
+<div class="nav">
+  <button id="back">← Back</button>
+  <div class="dots" id="dots"></div>
+  <button class="pri" id="next">Next →</button>
+</div>
+
+<script>
+// central-board lines (board coords 0..880, inside .central)
+const LINES = {
+  l_pr:{x1:123,y1:96, x2:134,y2:150, lab:'',          lx:150,ly:128},
+  l_ra:{x1:220,y1:176,x2:298,y2:176, lab:'names',      lx:259,ly:170},
+  l_ba:{x1:123,y1:300,x2:345,y2:200, lab:'≈ equivalent',lx:205,ly:258},
+  l_ca:{x1:362,y1:300,x2:382,y2:202, lab:'≈ equivalent',lx:404,ly:258},
+  l_da:{x1:636,y1:176,x2:452,y2:176, lab:'≈ equivalent',lx:545,ly:168},
+  l_stu:{x1:730,y1:300,x2:730,y2:200,lab:'completed ✓', lx:742,ly:256},
+};
+(function(){let defs=`<defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#9aa4b5"/></marker>
+    <marker id="arg" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1f9d4d"/></marker>
+    <marker id="arb" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#d62f2c"/></marker></defs>`;
+  let b='';for(const id in LINES){const L=LINES[id];
+    b+=`<line id="${id}" x1="${L.x1}" y1="${L.y1}" x2="${L.x2}" y2="${L.y2}" stroke="#c2ccdb" stroke-width="2" marker-end="url(#ar)" opacity="0"/>`;
+    b+=`<text id="${id}_t" x="${L.lx}" y="${L.ly}" text-anchor="middle" opacity="0">${L.lab}</text>`;}
+  document.getElementById('links').innerHTML=defs+b;
+})();
+Object.assign(document.getElementById('collab').style,{left:'24px',top:'30px',width:'492px',height:'392px'});
+
+// ---- surrounding world (siblings); mode = 'explosion' | 'additive' ----
+// central at world (1000,640); its outside course cD center ≈ world (1730,814)
+function buildWorld(mode){
+  const Dx=1730, Dy=814;
+  const sibs=[
+    {x:240, y:140, n:'Bay Area',     drift:false},
+    {x:1240,y:120, n:'Study Abroad', drift:true },
+    {x:2300,y:150, n:'North State',  drift:false},
+    {x:160, y:900, n:'Sierra',       drift:false},
+    {x:2440,y:880, n:'Coastal',      drift:true },
+  ];
+  const rect=(x,y,w,h,f,s,ex='')=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="12" fill="${f}" stroke="${s}" ${ex}/>`;
+  const tx=(x,y,t,f,fs,w=700)=>`<text x="${x}" y="${y}" text-anchor="middle" font-size="${fs}" font-weight="${w}" fill="${f}">${t}</text>`;
+  const add = mode==='additive';
+  let s=`<defs>
+    <marker id="wp" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#7b46c1"/></marker>
+    <marker id="wr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#d62f2c"/></marker>
+    <marker id="wg" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1f9d4d"/></marker></defs>`;
+  // arrows from the one outside course into each sibling
+  sibs.forEach(c=>{ const rx=c.x+130;
+    if(add){ // inherited once → solid green, no drift
+      s+=`<line x1="${Dx}" y1="${Dy}" x2="${rx}" y2="${c.y+96}" stroke="#1f9d4d" stroke-width="4" marker-end="url(#wg)" opacity="0.8"/>`;
+    } else { const col=c.drift?'#d62f2c':'#7b46c1', mk=c.drift?'url(#wr)':'url(#wp)';
+      s+=`<line x1="${Dx}" y1="${Dy}" x2="${rx}" y2="${c.y+92}" stroke="${col}" stroke-width="4" ${c.drift?'stroke-dasharray="11 8"':''} marker-end="${mk}" opacity="0.85"/>`; }
+  });
+  sibs.forEach(c=>{
+    s+=rect(c.x,c.y,260,(add?200:180),'rgba(123,70,193,0.06)','#c9aee8','stroke-dasharray="9 7" stroke-width="2.5"');
+    s+=`<rect x="${c.x+12}" y="${c.y-15}" width="${c.n.length*11+30}" height="28" rx="14" fill="#f3ecfb" stroke="#d9c6f0"/>`+tx(c.x+12+(c.n.length*11+30)/2,c.y+5,c.n,'#7b46c1',16,800);
+    s+=rect(c.x+74,c.y+30,112,40,'#e7f7ec','#bfe3c9')+tx(c.x+130,c.y+55,'CHEM 100','#137a39',16,800);
+    if(add){
+      // shared global base, inherited (same in every box)
+      s+=rect(c.x+20,c.y+84,220,34,'#e7f7ec','#bfe3c9')+tx(c.x+130,c.y+106,'CHEM 105  ✓ inherited (global)','#137a39',13,800);
+      // the collaborative's own additions, on top
+      s+=rect(c.x+20,c.y+128,108,34,'#f3ecfb','#cdb3ea','stroke-dasharray="4 3"')+tx(c.x+74,c.y+150,'+ CHEM 101','#7b46c1',13,800);
+      s+=rect(c.x+132,c.y+128,108,34,'#f3ecfb','#cdb3ea','stroke-dasharray="4 3"')+tx(c.x+186,c.y+150,'+ CHEM 110','#7b46c1',13,800);
+      s+=tx(c.x+130,c.y+182,'adds on top','#9aa4b5',12,600);
+    } else {
+      s+=rect(c.x+16,c.y+116,108,36,'#eaf3fb','#cfe0f3')+tx(c.x+70,c.y+140,'CHEM 101','#0f5e9c',14,700);
+      s+=rect(c.x+136,c.y+116,108,36,'#eaf3fb','#cfe0f3')+tx(c.x+190,c.y+140,'CHEM 110','#0f5e9c',14,700);
+      if(c.drift) s+=tx(c.x+130,c.y+102,'⚠ drifted','#d62f2c',15,800);
+    }
+  });
+  // standalone pair
+  s+=`<line x1="360" y1="1240" x2="640" y2="1240" stroke="#9aa4b5" stroke-width="4" marker-end="url(#ar)"/>`;
+  s+=rect(220,1216,150,48,'#f0f2f6','#d3dbe8')+tx(295,1246,'BIO 101','#5c6878',16,800);
+  s+=rect(640,1216,150,48,'#f0f2f6','#d3dbe8')+tx(715,1246,'BIO 110','#5c6878',16,800);
+  s+=tx(505,1286,'standalone courses — global equivalence, no collaborative','#9aa4b5',15,600);
+  document.getElementById('worldsvg').innerHTML=s;
+}
+
+// ---- steps (focus = world rect [x,y,w,h]; cap floats on canvas) ----
+const NOTES=['prog','req','cA','cB','cC','cD','stu'];
+const ALL_LINES=Object.keys(LINES);
+const CAP={x:1940,y:730,w:560};          // caption sits to the right of the board
+const F_BOARD=[940,600,1620,600];
+const F_EXPLODE=[60,40,2820,1520];
+const F_Q=[740,1300,1420,540];
+const S=o=>o;
+const steps=[
+  S({focus:F_BOARD, cap:{...CAP,k:'Scenario',h:'The setup',p:`A <b>collaborative</b> has a <b>program</b> with a <b>requirement</b> that names a course — CHEM 100.`},
+    notes:['prog','req','cA'], lines:['l_pr','l_ra'], collab:true }),
+  S({focus:F_BOARD, cap:{...CAP,k:'Scenario',h:'Collaborative-only equivalents',p:`Inside the collaborative, two more courses are declared equivalent to CHEM 100 — <b>collaborative-only</b>.`},
+    notes:['prog','req','cA','cB','cC'], lines:['l_pr','l_ra','l_ba','l_ca'], hi:['cB','cC'], collab:true,
+    labels:{l_ba:'≈ collab-only',l_ca:'≈ collab-only'}, kind:{l_ba:'p',l_ca:'p'} }),
+  S({focus:F_BOARD, cap:{...CAP,k:'Scenario',h:'An equivalency outside',p:`<b>Outside</b> the collaborative, another course — CHEM 105 — is already equivalent to the same CHEM 100.`},
+    notes:['prog','req','cA','cB','cC','cD'], lines:['l_pr','l_ra','l_ba','l_ca','l_da'], hi:['cD'], collab:true,
+    labels:{l_ba:'≈ collab-only',l_ca:'≈ collab-only',l_da:'≈ outside'}, kind:{l_ba:'p',l_ca:'p',l_da:'a'} }),
+  S({focus:F_BOARD, cap:{...CAP,k:'Scenario',h:'You take the outside course',p:`You're <b>not</b> in the collaborative. You take CHEM 105 — already equivalent — and get <b>accredited</b>. ✓`},
+    notes:NOTES, lines:['l_pr','l_ra','l_ba','l_ca','l_da','l_stu'], hi:['stu'], collab:true,
+    labels:{l_ba:'≈ collab-only',l_ca:'≈ collab-only',l_da:'≈ outside'}, kind:{l_ba:'p',l_ca:'p',l_da:'a',l_stu:'g'} }),
+  S({focus:F_BOARD, cap:{...CAP,k:'Problem 1 — the student',h:'Same transcript, different answer',p:`You join the collaborative — the requirement shows <b>not complete</b>. Your outside equivalence doesn't count inside.`},
+    notes:NOTES, lines:ALL_LINES, collab:true, bad:['req'], reqBadge:'✗ not complete', badLine:['l_da'],
+    labels:{l_ba:'≈ collab-only',l_ca:'≈ collab-only',l_da:'≈ outside (ignored)'}, kind:{l_ba:'p',l_ca:'p',l_stu:'g'},
+    callout:{x:222,y:120,kind:'',html:`<b>Equivalence became context-dependent.</b> Same course, same transcript — accepted yesterday, rejected today.`} }),
+  S({focus:F_EXPLODE, world:true, mode:'explosion',
+    worldbanner:`<b>One outside course, re-declared into every collaborative.</b> ×100 courses × every collaborative = thousands of hand-kept copies. Miss an update → it drifts (red): the collaborative still counts it when it shouldn't.`,
+    notes:NOTES, lines:ALL_LINES, collab:true,
+    labels:{l_ba:'≈ collab-only',l_ca:'≈ collab-only',l_da:'≈ outside'}, kind:{l_ba:'p',l_ca:'p',l_da:'a',l_stu:'g'} }),
+  S({focus:F_Q, question:`Should <span class="hl">joining a collaborative</span> change which courses count toward a requirement?`,
+    notes:NOTES, lines:ALL_LINES, collab:true }),
+  S({focus:F_BOARD, cap:{...CAP,k:'If NO',h:'Job done',p:`<b>No.</b> Equivalence is a property of the courses. The collaborative <b>reuses</b> the equivalency model we already built — same course, same weight. Nothing new to build; both problems vanish.`},
+    notes:NOTES, lines:ALL_LINES, collab:true, done:['req'], reqBadge:'✓ complete',
+    labels:{l_ba:'≈ equivalent',l_ca:'≈ equivalent',l_da:'≈ equivalent'}, kind:{l_ba:'g',l_ca:'g',l_da:'g',l_stu:'g'},
+    callout:{x:250,y:392,kind:'good',html:`<b>One equivalency graph.</b> CHEM 105 counts — inside and out. Done.`} }),
+  S({focus:F_EXPLODE, world:true, mode:'additive',
+    worldbanner:`<b style="color:#137a39">If YES — the additive model.</b> The global equivalence is declared <b>once</b> and <span style="color:#137a39">inherited</span> by every collaborative (green) — no duplication. Each collaborative only <b>adds</b> its own on top (purple +). Still open: who may add, can an add leak outside, who is final authority?`,
+    notes:NOTES, lines:ALL_LINES, collab:true, done:['req'], reqBadge:'✓ complete',
+    labels:{l_ba:'+ soft (added)',l_ca:'+ soft (added)',l_da:'≈ global ✓'}, kind:{l_ba:'p',l_ca:'p',l_da:'g',l_stu:'g'} }),
+];
+
+const stage=document.getElementById('stage'), world=document.getElementById('world'),
+      worldsvg=document.getElementById('worldsvg'), worldbanner=document.getElementById('worldbanner'),
+      caption=document.getElementById('caption'), central=document.getElementById('central'),
+      question=document.getElementById('question'), qtext=document.getElementById('qtext'),
+      reqBadge=document.getElementById('reqBadge'), dots=document.getElementById('dots');
+steps.forEach(()=>{const d=document.createElement('i');dots.appendChild(d);});
+const strokeFor={p:'#b58fd6', a:'#d9a25a', g:'#7ec99a', '' :'#c2ccdb'};
+let calloutEl=null, i=0;
+function camera(f){ const VW=stage.clientWidth, VH=stage.clientHeight;
+  const sc=Math.min(VW/f[2], VH/f[3])*0.9;
+  const tx=(VW-f[2]*sc)/2 - f[0]*sc, ty=(VH-f[3]*sc)/2 - f[1]*sc;
+  world.style.transform=`translate(${tx}px,${ty}px) scale(${sc})`; }
+
+function render(){
+  const s=steps[i];
+  [...dots.children].forEach((d,k)=>d.classList.toggle('on',k===i));
+  camera(s.focus);
+  if(s.world) buildWorld(s.mode||'explosion');
+  worldsvg.classList.toggle('show', !!s.world);
+  worldbanner.innerHTML=s.worldbanner||''; worldbanner.classList.toggle('show', !!s.world);
+  worldbanner.classList.toggle('good', s.mode==='additive');
+  // caption
+  if(s.cap){ caption.classList.remove('hidden');
+    caption.style.left=s.cap.x+'px'; caption.style.top=s.cap.y+'px'; caption.style.width=s.cap.w+'px';
+    caption.innerHTML=`<div class="k">${s.cap.k}</div><h2>${s.cap.h}</h2><p>${s.cap.p}</p>`; }
+  else caption.classList.add('hidden');
+  // question
+  if(s.question){ question.style.display='block'; qtext.innerHTML=s.question; } else question.style.display='none';
+  // board
+  document.getElementById('collab').style.display=s.collab?'block':'none';
+  NOTES.forEach(id=>{ const el=document.getElementById(id); const on=(s.notes||[]).includes(id);
+    el.classList.toggle('hidden',!on); el.classList.toggle('hi',!!(s.hi&&s.hi.includes(id))); el.classList.toggle('bad',!!(s.bad&&s.bad.includes(id))); });
+  if(s.reqBadge){ reqBadge.style.display='inline-block'; reqBadge.textContent=s.reqBadge; reqBadge.className='badge '+(s.done&&s.done.includes('req')?'b-ok':'b-no'); }
+  else reqBadge.style.display='none';
+  document.getElementById('req').classList.toggle('hi',!!(s.done&&s.done.includes('req')));
+  ALL_LINES.forEach(id=>{ const ln=document.getElementById(id), t=document.getElementById(id+'_t'); const on=(s.lines||[]).includes(id);
+    ln.setAttribute('opacity',on?1:0); t.setAttribute('opacity',on?1:0);
+    const k=(s.kind&&s.kind[id])||'', isBad=s.badLine&&s.badLine.includes(id);
+    ln.setAttribute('stroke', isBad?'#d62f2c':(strokeFor[k]||'#c2ccdb'));
+    ln.setAttribute('stroke-dasharray', isBad?'6 5':'');
+    ln.setAttribute('marker-end', isBad?'url(#arb)':(k==='g'?'url(#arg)':'url(#ar)'));
+    t.textContent=(s.labels&&s.labels[id]!=null)?s.labels[id]:LINES[id].lab;
+    t.setAttribute('fill', isBad?'#d62f2c':(k==='g'?'#137a39':k==='p'?'#7b46c1':k==='a'?'#8a5512':'#6b7689')); });
+  if(calloutEl){calloutEl.remove();calloutEl=null;}
+  if(s.callout){ calloutEl=document.createElement('div'); calloutEl.className='callout '+(s.callout.kind||'');
+    calloutEl.style.left=s.callout.x+'px'; calloutEl.style.top=s.callout.y+'px'; calloutEl.innerHTML=s.callout.html; central.appendChild(calloutEl); }
+  document.getElementById('back').disabled=i===0;
+  document.getElementById('next').textContent=i===steps.length-1?'↺ Restart':'Next →';
+}
+document.getElementById('next').onclick=()=>{ i=i===steps.length-1?0:i+1; render(); };
+document.getElementById('back').onclick=()=>{ if(i>0){i--;render();} };
+document.addEventListener('keydown',e=>{ if(e.key==='ArrowRight')document.getElementById('next').click(); if(e.key==='ArrowLeft')document.getElementById('back').click(); });
+window.addEventListener('resize',()=>camera(steps[i].focus));
+render();
+</script>
+</body>
+</html>
